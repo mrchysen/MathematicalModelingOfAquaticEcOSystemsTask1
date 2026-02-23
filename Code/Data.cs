@@ -8,7 +8,7 @@ public class Data
 
     public float? Temperature { get; set; }
 
-    public float? FreshwaterDensity { get; set; }
+    public float? SimplifiedDensity { get; set; }
 
     public float? BoussinesqDensity { get; set; }
 

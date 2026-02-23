@@ -93,62 +93,52 @@ var groupedData =
 
 Console.WriteLine(groupedData.Count);
 
-Func<Data, Data> freshwaterDensityFunc = d => 
+Func<Data, Data> simplifiedDensityFunc = d => 
 {
-    d.FreshwaterDensity = 1.0f * (1.0f - 1.5f * 0.0001f * d.Temperature!.Value);
+    d.SimplifiedDensity = 1000.0f * (1.0f - 1.5f * 0.0001f * d.Temperature!.Value);
     return d;
 };
 
-Func<float, float, float> boussinesqDensityFunc = (t, s) =>
+Func<Data, Data> boussinesqDensityFunc = d =>
 {
-    return 1025.41f * (0.97529f + (-0.00317f) * (t / 17.5f) + 0.02737f * (s  / 35.0f));
+    d.BoussinesqDensity = 1025.41f * (0.97529f + (-0.00317f) * (d.Temperature / 17.5f) + 0.02737f * (d.Salinity / 35.0f));
+    return d;
 };
 
-Func<float, float, float> mamayevDensityFunc = (t, s) => 
+Func<Data, Data> mamayevDensityFunc = d => 
 {
-    return (1000.0f +(28.14f - 0.0735f * t - 0.00469f * t * t + (0.802f - 0.002f * t) *(s - 35.0f)));
+    d.MamayevDensity = 1000.0f + (28.14f - 0.0735f * d.Temperature - 0.00469f * d.Temperature * d.Temperature + (0.802f - 0.002f * d.Temperature) * (d.Salinity - 35.0f));
+    return d;
 };
 
-var counted = groupedData
-    .Select(freshwaterDensityFunc)
+var countedDensity = groupedData
+    .Select(simplifiedDensityFunc)
+    .Select(boussinesqDensityFunc)
+    .Select(mamayevDensityFunc)
     .ToList();
+
+var depth = groupedData.Select(x => -x.Depth).ToArray();
 
 // Формула плотности равномерно соленой воды.
 var p2 = new Plot()
     .AddScatter(
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => x.FreshwaterDensity!.Value).ToArray(),
+    countedDensity.Select(x => x.Temperature!.Value).ToArray(),
+    countedDensity.Select(x => x.SimplifiedDensity!.Value).ToArray(),
     Colors.Blue,
     "Плотность")
     .AddAxisText(
     "Температура",
     "Плотность",
     "График 1. Формула плотности равномерно соленой воды.")
-    .SaveAndOpen("fr_density.png");
-
-var salinityProfile = (float[])[
-    groupedData.SingleOrDefault(x => x.Depth == 5.0f)!.Salinity!.Value,
-    groupedData.SingleOrDefault(x => x.Depth == 10.0f)!.Salinity!.Value,
-    groupedData.SingleOrDefault(x => x.Depth == 15.0f)!.Salinity!.Value
-];
+    .SaveAndOpen("simplified_density.png");
 
 // Формула Буссинеска
 var p3 = new Plot()
-    .AddScatter( // При солёности на глубине 5м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => boussinesqDensityFunc(x.Temperature!.Value, salinityProfile[0])).ToArray(),
+    .AddScatter(
+    countedDensity.Select(x => x.Temperature!.Value).ToArray(),
+    countedDensity.Select(x => x.BoussinesqDensity!.Value).ToArray(),
     Colors.Blue,
-    $"Плотность при S = {salinityProfile[0]} (5м)")
-    .AddScatter( // При солёности на глубине 10м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => boussinesqDensityFunc(x.Temperature!.Value, salinityProfile[1])).ToArray(),
-    Colors.Red,
-    $"Плотность при S = {salinityProfile[1]} (10м)")
-    .AddScatter( // При солёности на глубине 15м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => boussinesqDensityFunc(x.Temperature!.Value, salinityProfile[2])).ToArray(),
-    Colors.Red,
-    $"Плотность при S = {salinityProfile[2]} (15м)")
+    $"Плотность по формуле Буссинеска")
     .AddAxisText(
     "Температура",
     "Плотность",
@@ -157,25 +147,38 @@ var p3 = new Plot()
 
 // Формула Мамаева.
 var p4 = new Plot()
-    .AddScatter( // При солёности на глубине 5м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => mamayevDensityFunc(x.Temperature!.Value, salinityProfile[0])).ToArray(),
+    .AddScatter(
+    countedDensity.Select(x => x.Temperature!.Value).ToArray(),
+    countedDensity.Select(x => x.MamayevDensity!.Value).ToArray(),
     Colors.Blue,
-    $"Плотность при S = {salinityProfile[0]} (5м)")
-    .AddScatter( // При солёности на глубине 10м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => mamayevDensityFunc(x.Temperature!.Value, salinityProfile[1])).ToArray(),
-    Colors.Red,
-    $"Плотность при S = {salinityProfile[1]} (10м)")
-    .AddScatter( // При солёности на глубине 15м
-    counted.Select(x => x.Temperature!.Value).ToArray(),
-    counted.Select(x => mamayevDensityFunc(x.Temperature!.Value, salinityProfile[2])).ToArray(),
-    Colors.Red,
-    $"Плотность при S = {salinityProfile[2]} (15м)")
+    $"Плотность по формуле Мамаева")
     .AddAxisText(
     "Температура",
     "Плотность",
     "График 3. Формула Мамаева.")
-    .SaveAndOpen("boussinesq_density.png");
+    .SaveAndOpen("mamaev_density.png");
+
+// Общий график плотность/глубина
+var p5 = new Plot()
+    .AddScatter(
+    countedDensity.Select(x => x.BoussinesqDensity!.Value).ToArray(),
+    depth,
+    Colors.Red,
+    $"Плотность по формуле Буссинеска")
+    .AddScatter(
+    countedDensity.Select(x => x.MamayevDensity!.Value).ToArray(),
+    depth,
+    Colors.Blue,
+    $"Плотность по формуле Мамаева")
+    .AddScatter(
+    countedDensity.Select(x => x.SimplifiedDensity!.Value).ToArray(),
+    depth,
+    Colors.Green,
+    "Плотность по формуле плотности равномерно соленой воды")
+    .AddAxisText(
+    "Плотность (кг/м³)",
+    "Глубина (м)",
+    "График 4. Профили плотности.")
+    .SaveAndOpen("total_density.png");
 
 Console.WriteLine("End");
